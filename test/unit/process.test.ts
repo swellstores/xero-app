@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DocumentRecord } from "../../functions/lib/documents";
-import { claimCreditNote, giveUp, invoiceOrder, run, waitedTooLong } from "../../functions/lib/process";
+import { claimCreditNote, dashboardUrl, giveUp, invoiceOrder, run, waitedTooLong } from "../../functions/lib/process";
 import type { Context } from "../../functions/lib/process";
 import * as orders from "../fixtures/orders";
 import { createStore } from "../helpers/store";
@@ -179,6 +179,62 @@ describe("an invoice, as a draft", () => {
     later(1);
     outcome = await run(context(), store.documents[0] as DocumentRecord);
     expect(outcome.doc).toMatchObject({ status: "created", number: "INV-0002" });
+  });
+});
+
+describe("the link to the order", () => {
+  const DASHBOARD = "https://shop.swell.store/admin";
+
+  it("puts the order's page in the dashboard on the invoice", async () => {
+    await invoiceOrder(context(store.settings, { dashboardUrl: DASHBOARD }), order.id, "order.paid");
+    expect(xero.invoices[0]).toMatchObject({ Url: `${DASHBOARD}/orders/${order.id}`, Status: "PAID" });
+  });
+
+  it("sends no link when the run does not know the dashboard", async () => {
+    await invoiceOrder(context(), order.id, "order.paid");
+    expect(xero.invoices[0]).not.toHaveProperty("Url");
+    expect(xero.invoices[0].Status).toBe("PAID");
+  });
+
+  it("keeps the link on the invoice that replaces a draft a cent off", async () => {
+    xero.state.intercept = (call) => {
+      if (call.method === "PUT" && call.path === "/Invoices" && call.body.Invoices[0].LineAmountTypes === "Exclusive") {
+        call.body.Invoices[0].LineItems[0].UnitAmount += 0.005;
+      }
+      return undefined;
+    };
+    await invoiceOrder(context(store.settings, { dashboardUrl: `${DASHBOARD}/test` }), order.id, "order.paid");
+    expect(xero.invoices.map((invoice) => [invoice.Status, invoice.Url])).toEqual([
+      ["DELETED", `${DASHBOARD}/test/orders/${order.id}`],
+      ["PAID", `${DASHBOARD}/test/orders/${order.id}`],
+    ]);
+  });
+
+  it("links the invoice of an unpaid order and of a draft too", async () => {
+    setup({ ...APPROVED, invoices: { ...APPROVED.invoices, status: "draft" } }, []);
+    await invoiceOrder(context(store.settings, { dashboardUrl: DASHBOARD }), order.id, "dashboard");
+    expect(xero.invoices[0]).toMatchObject({ Status: "DRAFT", Url: `${DASHBOARD}/orders/${order.id}` });
+  });
+
+  it("leaves the credit note without a link", async () => {
+    const ctx = context(store.settings, { dashboardUrl: DASHBOARD });
+    await invoiceOrder(ctx, order.id, "order.paid");
+    await refund(order, 51.75);
+    expect(xero.creditNotes[0]).not.toHaveProperty("Url");
+  });
+
+  it("builds the dashboard's address for the live and the test environment", () => {
+    expect(dashboardUrl("https://shop.swell.store", null)).toBe("https://shop.swell.store/admin");
+    expect(dashboardUrl("https://shop.swell.store", "test")).toBe("https://shop.swell.store/admin/test");
+    expect(dashboardUrl("https://shop.swell.store/", undefined)).toBe("https://shop.swell.store/admin");
+    expect(dashboardUrl("https://shop.swell.store/admin", "test")).toBe("https://shop.swell.store/admin/test");
+    expect(dashboardUrl("https://shop.swell.store/admin/", null)).toBe("https://shop.swell.store/admin");
+  });
+
+  it("builds none from an address that is missing or is not a secure web address", () => {
+    for (const address of [undefined, "", "  ", "shop.swell.store", "http://shop.swell.store", "/admin"]) {
+      expect(dashboardUrl(address, null)).toBeUndefined();
+    }
   });
 });
 

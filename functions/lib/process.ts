@@ -72,6 +72,8 @@ export interface Context {
   rebook?: boolean;
   /** Orders read while their record was claimed, by id */
   orders?: Record<string, SwellRecord>;
+  /** The dashboard of the store's environment, such as https://store.swell.store/admin/test */
+  dashboardUrl?: string;
   now?: () => Date;
 }
 
@@ -325,7 +327,26 @@ async function readPayments(ctx: Context, orderId: string): Promise<SwellRecord[
   return found?.results || [];
 }
 
-function invoiceInput(built: BuiltInvoice, layout: Layout, contactId: string, date: string, due: string): InvoiceInput {
+/**
+ * The dashboard of the environment a run works in, or nothing when the run does not say
+ * where the store's dashboard is. `adminUrl` is the store's address, with or without /admin
+ */
+export function dashboardUrl(adminUrl: string | undefined, environmentId: string | null | undefined): string | undefined {
+  const base = String(adminUrl || "")
+    .trim()
+    .replace(/\/+$/, "")
+    .replace(/\/admin$/, "");
+  try {
+    if (new URL(base).protocol !== "https:") {
+      return undefined;
+    }
+  } catch {
+    return undefined;
+  }
+  return `${base}/admin${environmentId ? `/${encodeURIComponent(environmentId)}` : ""}`;
+}
+
+function invoiceInput(built: BuiltInvoice, layout: Layout, contactId: string, date: string, due: string, orderUrl?: string): InvoiceInput {
   return {
     Type: "ACCREC",
     Contact: { ContactID: contactId },
@@ -334,6 +355,8 @@ function invoiceInput(built: BuiltInvoice, layout: Layout, contactId: string, da
     LineAmountTypes: layout.lineAmountTypes,
     Reference: built.reference,
     CurrencyCode: built.currency,
+    // Xero shows it on the invoice as a link to the order
+    ...(orderUrl ? { Url: orderUrl } : {}),
     Status: "DRAFT",
     LineItems: layout.lines.map((line) => toLineItem(line, true)),
   };
@@ -366,6 +389,7 @@ async function createInvoice(ctx: Context, doc: DocumentRecord): Promise<XeroDoc
   // order is due on its date, and an unpaid one gets the organisation's sales terms
   const agreed = built.dateDue && dayOf(built.dateDue, zone);
   const due = agreed ? (agreed < date ? date : agreed) : order.paid ? date : dueDate(date, org.salesTerms);
+  const orderUrl = ctx.dashboardUrl && `${ctx.dashboardUrl}/orders/${encodeURIComponent(String(order.id))}`;
   const details: Partial<DocumentRecord> = {
     ...orderDetails(order),
     customer_name: built.customerName,
@@ -379,10 +403,10 @@ async function createInvoice(ctx: Context, doc: DocumentRecord): Promise<XeroDoc
     // Xero's own total on the draft decides. A tax-exclusive draft that is a cent off is
     // replaced by the same lines with amounts including tax; if that differs too, nothing
     // is approved
-    let saved = await submit(ctx, doc, "Invoice", invoiceInput(built, built.layout, contactId, date, due), details);
+    let saved = await submit(ctx, doc, "Invoice", invoiceInput(built, built.layout, contactId, date, due, orderUrl), details);
     if (toCents(saved.total) !== built.totalCents && built.fallback) {
       await discard(ctx, doc, "Invoice", saved.id);
-      saved = await submit(ctx, doc, "Invoice", invoiceInput(built, built.fallback, contactId, date, due), details);
+      saved = await submit(ctx, doc, "Invoice", invoiceInput(built, built.fallback, contactId, date, due, orderUrl), details);
     }
     if (toCents(saved.total) !== built.totalCents) {
       await discard(ctx, doc, "Invoice", saved.id);

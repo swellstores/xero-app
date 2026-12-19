@@ -44,8 +44,8 @@ const step = {
   do: vi.fn(async (_name: string, _options: unknown, work: () => Promise<unknown>) => work()),
 } as any;
 
-function workflow(data: Record<string, any>, trigger = "action") {
-  return new ProcessDocuments().run({ data, swell: store.swell, workflow: { trigger }, appId: "xero" } as any, step) as Promise<any>;
+function workflow(data: Record<string, any>, trigger = "action", where: Record<string, any> = {}) {
+  return new ProcessDocuments().run({ data, swell: store.swell, workflow: { trigger }, appId: "xero", ...where } as any, step) as Promise<any>;
 }
 
 /** Runs what the event functions started, the way the platform would */
@@ -74,6 +74,26 @@ beforeEach(() => {
 });
 
 afterEach(() => vi.unstubAllGlobals());
+
+describe("the link to the order", () => {
+  const STORE = { id: "shop", admin_url: "https://shop.swell.store" };
+
+  it("is on an invoice a run creates, for the environment the run works in", async () => {
+    await workflow(action({ id: "create-invoice", record_id: ORDER_ID }), "action", { store: STORE, environmentId: "test" });
+    expect(xero.invoices[0].Url).toBe(`https://shop.swell.store/admin/test/orders/${ORDER_ID}`);
+  });
+
+  it("is on the invoices of selected orders, in the live environment", async () => {
+    await workflow(action({ id: "invoice-selected", source: "bulk", selection: selection([ORDER_ID]) }), "action", { store: STORE, environmentId: null });
+    expect(xero.invoices[0].Url).toBe(`https://shop.swell.store/admin/orders/${ORDER_ID}`);
+  });
+
+  it("is left out when the run does not name the store's dashboard", async () => {
+    await workflow(action({ id: "create-invoice", record_id: ORDER_ID }));
+    expect(xero.invoices).toHaveLength(1);
+    expect(xero.invoices[0]).not.toHaveProperty("Url");
+  });
+});
 
 describe("order.paid", () => {
   it("writes the document's record and starts a run for it, without calling Xero", async () => {

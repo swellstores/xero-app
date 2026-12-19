@@ -1,6 +1,6 @@
 import { DRAFT, UNFINISHED, isRecordId, stale } from "./lib/documents";
 import type { DocumentRecord } from "./lib/documents";
-import { giveUp, invoiceOrder, run, waitedTooLong } from "./lib/process";
+import { dashboardUrl, giveUp, invoiceOrder, run, waitedTooLong } from "./lib/process";
 import type { Context, Outcome } from "./lib/process";
 import type { Settings } from "./lib/settings";
 import { STALE_MS } from "./sweep";
@@ -75,22 +75,23 @@ function readTarget(data: Record<string, any>, trigger: string | undefined): Tar
   return undefined;
 }
 
-async function context(swell: SwellWorkflowAPI, extra: Partial<Context> = {}): Promise<Context> {
-  const settings = ((await swell.settings()) || {}) as Settings;
-  return { swell, settings, ...extra };
+async function context(req: SwellWorkflowRequest, extra: Partial<Context> = {}): Promise<Context> {
+  const settings = ((await req.swell.settings()) || {}) as Settings;
+  return { swell: req.swell, settings, dashboardUrl: dashboardUrl(req.store?.admin_url, req.environmentId), ...extra };
 }
 
-async function processOne(swell: SwellWorkflowAPI, target: Extract<Target, { kind: "document" | "order" }>) {
+async function processOne(req: SwellWorkflowRequest, target: Extract<Target, { kind: "document" | "order" }>) {
+  const swell = req.swell;
   let outcome: Outcome;
   if (target.kind === "order") {
     // Asked for on an order that has its invoice, it records a payment that came after it
-    outcome = await invoiceOrder(await context(swell, { rebook: true }), target.id, "dashboard");
+    outcome = await invoiceOrder(await context(req, { rebook: true }), target.id, "dashboard");
   } else {
     const doc = (await swell.get(`/documents/${target.id}`)) as DocumentRecord;
     if (!doc?.id) {
       return { result: "missing", message: "The document record no longer exists." };
     }
-    outcome = await run(await context(swell, { approve: target.approve, rebook: target.rebook }), doc);
+    outcome = await run(await context(req, { approve: target.approve, rebook: target.rebook }), doc);
   }
   if (outcome.result === "retry" || outcome.result === "busy") {
     // Xero is unreachable or busy, or another run holds the record: fail the step, which
@@ -120,8 +121,9 @@ async function nextRecords(swell: SwellWorkflowAPI, target: Target, cursor: stri
   return page?.results || [];
 }
 
-async function processBatch(swell: SwellWorkflowAPI, target: Target, cursor: string | undefined): Promise<Batch> {
-  const ctx = await context(swell, { approve: target.kind === "documents" && target.approve, rebook: target.kind === "orders" });
+async function processBatch(req: SwellWorkflowRequest, target: Target, cursor: string | undefined): Promise<Batch> {
+  const swell = req.swell;
+  const ctx = await context(req, { approve: target.kind === "documents" && target.approve, rebook: target.kind === "orders" });
   const batch: Batch = { cursor, done: false, halted: false, created: 0, failed: 0, skipped: 0 };
 
   const records = await nextRecords(swell, target, cursor);
@@ -173,13 +175,13 @@ export default class ProcessDocuments {
       return { result: "ignored", message: "The run names nothing to work on." };
     }
     if (target.kind === "document" || target.kind === "order") {
-      return step.do("document", ONE, () => processOne(req.swell, target));
+      return step.do("document", ONE, () => processOne(req, target));
     }
 
     const totals = { created: 0, failed: 0, skipped: 0, halted: false };
     let cursor: string | undefined;
     for (let index = 1; ; index++) {
-      const batch = (await step.do(`documents ${index}`, MANY, () => processBatch(req.swell, target, cursor))) as Batch;
+      const batch = (await step.do(`documents ${index}`, MANY, () => processBatch(req, target, cursor))) as Batch;
       totals.created += batch.created;
       totals.failed += batch.failed;
       totals.skipped += batch.skipped;

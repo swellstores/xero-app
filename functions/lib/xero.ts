@@ -121,6 +121,8 @@ export interface InvoiceInput {
   LineAmountTypes: "Exclusive" | "Inclusive" | "NoTax";
   Reference: string;
   CurrencyCode: string;
+  /** The order's page in the Swell dashboard, which Xero shows as a link on the invoice */
+  Url?: string;
   Status: "DRAFT";
   LineItems: LineItem[];
 }
