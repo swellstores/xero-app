@@ -9,28 +9,28 @@
 	"repository_url": "https://github.com/swellstores/xero-app",
 	"images": [
 		{
-			"id": "invoices",
-			"image_src": "assets/images/1-invoices.png",
-			"title": "Paid orders, invoiced in Xero",
-			"description": "An invoice is created in Xero when an order is paid, and a credit note when it is refunded."
+			"id": "cover",
+			"title": "Xero for Swell",
+			"description": "Paid orders become Xero invoices, with their payments and taxes. Refunds become credit notes.",
+			"image_src": "assets/images/1-cover.png"
 		},
 		{
-			"id": "payments",
-			"image_src": "assets/images/2-payments.png",
-			"title": "Invoices that arrive as paid",
-			"description": "Each payment is recorded on the Xero account you name, with the Xero tax rate that matches the tax your store charged."
+			"id": "how-it-works",
+			"title": "From paid order to paid invoice",
+			"description": "Invoices are numbered by Xero and match what the customer paid. Create them as drafts to review, or approved at once.",
+			"image_src": "assets/images/2-how-it-works.png"
 		},
 		{
-			"id": "needs-attention",
-			"image_src": "assets/images/3-needs-attention.png",
-			"title": "Nothing lost quietly",
-			"description": "What Xero refuses is listed with the reason. Correct the cause and retry, one by one or all at once."
+			"id": "documents",
+			"title": "See what is invoiced and what is paid",
+			"description": "The list shows each invoice and credit note with its order, customer, total and status in Xero.",
+			"image_src": "assets/images/3-documents.png"
 		},
 		{
-			"id": "setup",
-			"image_src": "assets/images/4-setup.png",
-			"title": "Set up in minutes",
-			"description": "Enter your Xero custom connection and test it. It names your organisation and what the settings still need."
+			"id": "on-the-order",
+			"title": "The invoice and its refund, on the order",
+			"description": "Each order shows its Xero invoice and credit notes, with their numbers, totals and status.",
+			"image_src": "assets/images/4-on-the-order.png"
 		}
 	],
 	"permissions": [
